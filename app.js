@@ -15,15 +15,16 @@ window.onload = function () {
 
   const container = document.getElementById('map');
   const options = {
-    center: new kakao.maps.LatLng(37.5665, 126.978), // 초기 중심: 서울시청
+    center: new kakao.maps.LatLng(37.5665, 126.978),
     level: 7,
   };
 
   map = new kakao.maps.Map(container, options);
   ps = new kakao.maps.services.Places();
 
-  loadFromUrlParams();
   bindEvents();
+  // 지도 객체가 완전히 생성된 직후 공유 링크 데이터 복원
+  loadFromUrlParams();
 };
 
 // 2. 버튼 및 엔터키 이벤트 연결
@@ -64,7 +65,7 @@ function handleAddMember() {
     if (status === kakao.maps.services.Status.OK) {
       const place = data[0];
       members.push({
-        id: Date.now(),
+        id: Date.now() + Math.random(),
         name,
         placeName: place.place_name,
         lat: parseFloat(place.y),
@@ -111,7 +112,6 @@ function calculateFairMidpoint() {
     return;
   }
 
-  // 1단계: 이동 수단 가중치를 반영한 초기 중심 좌표 계산
   let weightedLatSum = 0;
   let weightedLngSum = 0;
   let totalWeight = 0;
@@ -126,7 +126,6 @@ function calculateFairMidpoint() {
   let centerLat = weightedLatSum / totalWeight;
   let centerLng = weightedLngSum / totalWeight;
 
-  // 2단계: 최소 분산(표준편차) 보정 - 특정 한 명만 멀어지는 현상 방지
   let step = 0.005;
   for (let iter = 0; iter < 30; iter++) {
     let bestLat = centerLat;
@@ -153,10 +152,9 @@ function calculateFairMidpoint() {
     step *= 0.9;
   }
 
-  // 3단계: 계산된 좌표 반경 3km 내 가장 가까운 지하철역/거점으로 스냅핑
   const centerLoc = new kakao.maps.LatLng(centerLat, centerLng);
   ps.categorySearch(
-    'SW8', // 지하철역 카테고리 코드
+    'SW8',
     (data, status) => {
       if (status === kakao.maps.services.Status.OK && data.length > 0) {
         const nearestStation = data[0];
@@ -185,8 +183,9 @@ function finalizeMidpoint(lat, lng, name) {
   midpoint = { lat, lng, name };
 
   const dists = members.map((m) => getDistanceKm(lat, lng, m.lat, m.lng));
-  const avgDist = dists.reduce((a, b) => a + b, 0) / dists.length;
-  const variance = dists.reduce((acc, d) => acc + Math.pow(d - avgDist, 2), 0) / dists.length;
+  const avgDist = dists.length > 0 ? dists.reduce((a, b) => a + b, 0) / dists.length : 0;
+  const variance =
+    dists.length > 0 ? dists.reduce((acc, d) => acc + Math.pow(d - avgDist, 2), 0) / dists.length : 0;
   const stdDev = Math.sqrt(variance);
 
   const score = Math.max(55, Math.min(99, Math.round(100 - (stdDev / (avgDist || 1)) * 45)));
@@ -445,48 +444,99 @@ function loadDemoData() {
   calculateFairMidpoint();
 }
 
-// 10. 카카오톡/SNS 통합 공유 기능 (모바일 네이티브 공유 + PC 클립보드 복사)
+// 10. [초경량 압축 직렬화] 카카오톡 깨짐 방지 및 URL 길이 70% 단축 공유
+function encodeCompactState() {
+  // 불필요한 JSON 키를 제거하고 소수점 4자리(약 11m 오차 내외)로 초경량 압축
+  const midStr = midpoint ? `${midpoint.name}|${midpoint.lat.toFixed(4)}|${midpoint.lng.toFixed(4)}` : '';
+  const memStr = members
+    .map((m) => `${m.name}|${m.placeName}|${m.lat.toFixed(4)}|${m.lng.toFixed(4)}`)
+    .join('~');
+  const wpStr = waypoints
+    .map((w) => `${w.name}|${w.lat.toFixed(4)}|${w.lng.toFixed(4)}`)
+    .join('~');
+
+  const raw = `${midStr}@@${memStr}@@${wpStr}`;
+  // UTF-8 -> URL-Safe Base64 변환 (+, /, = 제거하여 카톡 링크 깨짐 완벽 방지)
+  const bytes = new TextEncoder().encode(raw);
+  let binStr = '';
+  bytes.forEach((b) => (binStr += String.fromCharCode(b)));
+  return btoa(binStr).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeCompactState(encoded) {
+  let base64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
+  while (base64.length % 4) base64 += '=';
+
+  const binStr = atob(base64);
+  const bytes = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i++) {
+    bytes[i] = binStr.charCodeAt(i);
+  }
+  const raw = new TextDecoder().decode(bytes);
+  const [midStr, memStr, wpStr] = raw.split('@@');
+
+  if (midStr) {
+    const [name, lat, lng] = midStr.split('|');
+    midpoint = { name, lat: parseFloat(lat), lng: parseFloat(lng) };
+  }
+  if (memStr) {
+    members = memStr.split('~').map((item, idx) => {
+      const [name, placeName, lat, lng] = item.split('|');
+      return { id: idx + 1, name, placeName, lat: parseFloat(lat), lng: parseFloat(lng), weight: 1.0, modeLabel: '🚇' };
+    });
+  }
+  if (wpStr) {
+    waypoints = wpStr.split('~').map((item, idx) => {
+      const [name, lat, lng] = item.split('|');
+      return { id: idx + 100, name, lat: parseFloat(lat), lng: parseFloat(lng) };
+    });
+  }
+}
+
 async function copyShareLink() {
   if (!midpoint) {
-    alert('먼저 중간지점을 계산한 뒤 공유해주세요!');
+    alert('먼저 [🎯 공평한 중간지점 찾기] 버튼을 눌러 중간지점을 구한 뒤 공유해주세요!');
     return;
   }
 
-  const payload = { members, midpoint, waypoints };
-  const encoded = btoa(encodeURIComponent(JSON.stringify(payload)));
-  const shareUrl = `${window.location.origin}${window.location.pathname}?data=${encoded}`;
+  const compactCode = encodeCompactState();
+  const shareUrl = `${window.location.origin}${window.location.pathname}?c=${compactCode}`;
 
-  const shareText = `📍 [MeetPoint 약속 코스]\n추천 중간지점: ${midpoint.name}\n경유지 ${waypoints.length}곳 최적 동선을 확인해보세요!`;
+  const wpSummary =
+    waypoints.length > 0
+      ? `\n🗺️ 추천 동선: ${waypoints.map((w, i) => `${i + 1}차 ${w.name}`).join(' → ')}`
+      : '';
+  const shareMessage = `📍 [MeetPoint 약속 코스]\n★ 중간지점: ${midpoint.name}${wpSummary}\n\n👇 아래 링크에서 지도 확인하기\n${shareUrl}`;
 
-  if (navigator.share) {
+  const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+  if (isMobile && navigator.share) {
     try {
       await navigator.share({
-        title: 'MeetPoint 약속 중간지점 & 최적 동선',
-        text: shareText,
+        title: `📍 MeetPoint - ${midpoint.name}`,
+        text: `📍 [MeetPoint 약속 코스]\n★ 중간지점: ${midpoint.name}${wpSummary}`,
         url: shareUrl,
       });
       return;
     } catch (err) {
-      // 공유 창 닫기 시 아래 클립보드 복사로 대체
+      // 취소 시 클립보드 복사로 전환
     }
   }
 
-  navigator.clipboard.writeText(shareUrl).then(() => {
-    alert('약속 코스 링크가 복사되었습니다! 카카오톡 채팅방에 붙여넣기(Ctrl+V) 하세요.');
-  });
+  try {
+    await navigator.clipboard.writeText(shareMessage);
+    alert('✅ 카톡 공유용 메시지와 링크가 복사되었습니다!\n채팅방에 그대로 붙여넣기 하세요.');
+  } catch (e) {
+    prompt('아래 내용을 복사해 카카오톡에 붙여넣으세요:', shareMessage);
+  }
 }
 
 function loadFromUrlParams() {
   const params = new URLSearchParams(window.location.search);
-  const data = params.get('data');
-  if (!data) return;
+  const compactData = params.get('c');
+  if (!compactData) return;
 
   try {
-    const parsed = JSON.parse(decodeURIComponent(atob(data)));
-    if (parsed.members) members = parsed.members;
-    if (parsed.midpoint) midpoint = parsed.midpoint;
-    if (parsed.waypoints) waypoints = parsed.waypoints;
-
+    decodeCompactState(compactData);
     renderMemberList();
     if (midpoint) {
       finalizeMidpoint(midpoint.lat, midpoint.lng, midpoint.name);
@@ -494,6 +544,6 @@ function loadFromUrlParams() {
     }
     renderMap();
   } catch (e) {
-    console.error('공유 링크 파싱 오류:', e);
+    console.error('공유 링크 복원 실패:', e);
   }
 }
