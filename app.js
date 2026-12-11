@@ -1,16 +1,18 @@
 // 전역 상태 변수
 let map;
-let ps; // 카카오 장소 검색 서비스
-let members = []; // 참석자 출발지 배열
-let midpoint = null; // 계산된 중간지점 { lat, lng, name }
-let waypoints = []; // 선택된 경유지 배열
-let overlays = []; // 지도에 그려진 마커/오버레이/선 관리
-let currentShareUrl = ''; // 생성된 공유 URL 저장
+let ps;
+let members = [];
+let midpoint = null;
+let waypoints = [];
+let overlays = [];
+let currentShareUrl = '';
 
-// 1. 페이지 로드 및 지도 초기화
+// 1. 페이지 로드 및 지도 초기화 (원인 진단 포함)
 window.onload = function () {
   if (typeof kakao === 'undefined' || !kakao.maps) {
-    alert('카카오맵 API 로드 실패! index.html에 JavaScript 키를 정확히 입력했는지 확인하세요.');
+    alert(
+      '⚠️ 카카오맵 로드 실패!\n\n체크리스트:\n1. index.html의 appkey에 본인의 JavaScript 키를 넣었나요?\n2. 카카오 개발자 센터 [플랫폼 > Web]에 현재 사이트 주소(https://the-middle-pink.vercel.app)를 등록했나요?\n3. 카카오 개발자 센터 [제품 설정 > 카카오맵]에서 사용 설정(ON)을 켰나요?'
+    );
     return;
   }
 
@@ -25,7 +27,6 @@ window.onload = function () {
 
   bindEvents();
 
-  // 지도 렌더링 안정화 후 공유 데이터 복원
   setTimeout(() => {
     map.relayout();
     restoreSharedState();
@@ -49,7 +50,6 @@ function bindEvents() {
   document.getElementById('demoBtn').addEventListener('click', loadDemoData);
   document.getElementById('shareBtn').addEventListener('click', openShareModal);
 
-  // 공유 모달 버튼들
   document.getElementById('closeModalBtn').addEventListener('click', () => {
     document.getElementById('shareModal').classList.add('hidden');
   });

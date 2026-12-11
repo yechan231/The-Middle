@@ -11,17 +11,17 @@
   <meta property="og:type" content="website" />
 
   <link rel="stylesheet" href="style.css" />
-  <!-- URL 초경량 압축 라이브러리 (외부 단축 서버 없이 URL 길이 최소화) -->
+  <!-- URL 초경량 압축 라이브러리 -->
   <script src="https://cdn.jsdelivr.net/npm/lz-string@1.5.0/libs/lz-string.min.js"></script>
-  <!-- 카카오맵 SDK (본인의 JavaScript 키를 아래에 입력하세요) -->
+  <!-- 카카오맵 SDK (HTTPS 명시 및 본인의 JavaScript 키 입력) -->
   <script
     type="text/javascript"
-    src="//dapi.kakao.com/v2/maps/sdk.js?appkey=07a08e5a961843da16136bd19e31044c&libraries=services"
+    src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=07a08e5a961843da16136bd19e31044c&libraries=services"
   ></script>
 </head>
 <body>
   <header class="topbar">
-    <div class="logo">📍 The Middle <span class="badge">v1.2</span></div>
+    <div class="logo">📍 The Middle <span class="badge">v1.3</span></div>
     <div class="top-actions">
       <button id="demoBtn" class="btn btn-outline">⚡ 시연용 예시</button>
       <button id="shareBtn" class="btn btn-kakao">💬 카톡 링크 공유</button>
@@ -98,3 +98,32 @@
     <section class="map-wrapper">
       <div id="map"></div>
       <div class="map-legend">
+        <span>🔵 출발지</span>
+        <span>🔴 추천 중간지점</span>
+        <span>🟢 경유지 순서</span>
+      </div>
+    </section>
+  </main>
+
+  <!-- 공유 팝업 모달 -->
+  <div id="shareModal" class="modal-overlay hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>🔗 The Middle 약속 링크 공유</h3>
+        <button id="closeModalBtn" class="del-btn">✕</button>
+      </div>
+      <p class="helper-text">친구에게 아래 링크를 보내면 내가 구한 중간지점과 경유지가 그대로 열립니다.</p>
+      <div class="short-url-box">
+        <input type="text" id="shortUrlInput" readonly />
+        <button id="copyOnlyUrlBtn" class="btn btn-dark btn-sm">주소 복사</button>
+      </div>
+      <div class="modal-actions">
+        <button id="copyFullMsgBtn" class="btn btn-kakao full-width">💬 카톡용 요약 메시지 + 링크 복사</button>
+        <button id="nativeShareBtn" class="btn btn-primary full-width hidden">📱 스마트폰 공유 창 열기</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
