@@ -5,6 +5,7 @@ let members = []; // 참석자 출발지 배열
 let midpoint = null; // 계산된 중간지점 { lat, lng, name }
 let waypoints = []; // 선택된 경유지 배열
 let overlays = []; // 지도에 그려진 마커/오버레이/선 관리
+let currentShortUrl = ''; // 생성된 최신 단축 URL 저장
 
 // 1. 페이지 로드 및 지도 초기화
 window.onload = function () {
@@ -23,11 +24,16 @@ window.onload = function () {
   ps = new kakao.maps.services.Places();
 
   bindEvents();
-  // 지도 객체가 완전히 생성된 직후 공유 링크 데이터 복원
-  loadFromUrlParams();
+
+  setTimeout(() => {
+    map.relayout();
+    loadFromUrlHash();
+  }, 200);
 };
 
-// 2. 버튼 및 엔터키 이벤트 연결
+window.addEventListener('hashchange', loadFromUrlHash);
+
+// 2. 버튼 및 이벤트 연결
 function bindEvents() {
   document.getElementById('addMemberBtn').addEventListener('click', handleAddMember);
   document.getElementById('startKeyword').addEventListener('keypress', (e) => {
@@ -42,7 +48,28 @@ function bindEvents() {
 
   document.getElementById('optimizeRouteBtn').addEventListener('click', optimizeWaypointsTSP);
   document.getElementById('demoBtn').addEventListener('click', loadDemoData);
-  document.getElementById('shareBtn').addEventListener('click', copyShareLink);
+  document.getElementById('shareBtn').addEventListener('click', openShareModal);
+
+  // 공유 모달 버튼들
+  document.getElementById('closeModalBtn').addEventListener('click', () => {
+    document.getElementById('shareModal').classList.add('hidden');
+  });
+  document.getElementById('copyOnlyUrlBtn').addEventListener('click', () => {
+    copyTextToClipboard(currentShortUrl, '✅ 짧은 링크 주소만 복사되었습니다!');
+  });
+  document.getElementById('copyFullMsgBtn').addEventListener('click', () => {
+    copyTextToClipboard(buildShareMessage(currentShortUrl), '✅ 카톡용 요약 메시지와 짧은 링크가 복사되었습니다!');
+  });
+  document.getElementById('nativeShareBtn').addEventListener('click', async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `📍 MeetPoint - ${midpoint.name}`,
+          text: buildShareMessage(currentShortUrl),
+        });
+      } catch (e) {}
+    }
+  });
 }
 
 // 3. 참석자 출발지 검색 및 추가
@@ -195,6 +222,10 @@ function finalizeMidpoint(lat, lng, name) {
   document.getElementById('midpointTitle').textContent = `★ 추천 지점: ${name}`;
   document.getElementById('avgDistance').textContent = `약 ${avgDist.toFixed(1)} km`;
   document.getElementById('fairnessScore').textContent = `${score}점 / 100점`;
+
+  try {
+    window.history.replaceState(null, '', `#c=${encodeCompactState()}`);
+  } catch (e) {}
 
   renderMap();
 }
@@ -366,6 +397,7 @@ function getDistanceKm(lat1, lng1, lat2, lng2) {
 
 // 8. 지도 위 마커, 라벨, 동선 폴리라인 렌더링
 function renderMap() {
+  if (!map) return;
   overlays.forEach((o) => o.setMap(null));
   overlays = [];
 
@@ -444,9 +476,8 @@ function loadDemoData() {
   calculateFairMidpoint();
 }
 
-// 10. [초경량 압축 직렬화] 카카오톡 깨짐 방지 및 URL 길이 70% 단축 공유
+// 10. [초경량 직렬화 + 다중 무료 단축 URL API 폴백 엔진]
 function encodeCompactState() {
-  // 불필요한 JSON 키를 제거하고 소수점 4자리(약 11m 오차 내외)로 초경량 압축
   const midStr = midpoint ? `${midpoint.name}|${midpoint.lat.toFixed(4)}|${midpoint.lng.toFixed(4)}` : '';
   const memStr = members
     .map((m) => `${m.name}|${m.placeName}|${m.lat.toFixed(4)}|${m.lng.toFixed(4)}`)
@@ -456,7 +487,6 @@ function encodeCompactState() {
     .join('~');
 
   const raw = `${midStr}@@${memStr}@@${wpStr}`;
-  // UTF-8 -> URL-Safe Base64 변환 (+, /, = 제거하여 카톡 링크 깨짐 완벽 방지)
   const bytes = new TextEncoder().encode(raw);
   let binStr = '';
   bytes.forEach((b) => (binStr += String.fromCharCode(b)));
@@ -493,46 +523,94 @@ function decodeCompactState(encoded) {
   }
 }
 
-async function copyShareLink() {
+// 3개 무료 단축 URL API를 순차적으로 시도하여 무조건 짧은 주소 반환
+async function shortenUrlWithFallback(longUrl) {
+  const encodedTarget = encodeURIComponent(longUrl);
+
+  // 1순위: is.gd 무료 API
+  try {
+    const res1 = await fetch(`https://is.gd/create.php?format=json&url=${encodedTarget}`);
+    const data1 = await res1.json();
+    if (data1 && data1.shorturl) return data1.shorturl;
+  } catch (e) {}
+
+  // 2순위: v.gd 무료 API
+  try {
+    const res2 = await fetch(`https://v.gd/create.php?format=json&url=${encodedTarget}`);
+    const data2 = await res2.json();
+    if (data2 && data2.shorturl) return data2.shorturl;
+  } catch (e) {}
+
+  // 3순위: urlvanish 무료 API
+  try {
+    const res3 = await fetch(`https://urlvanish.com/api/shorten?format=json&url=${encodedTarget}`);
+    const data3 = await res3.json();
+    if (data3 && data3.shorturl) return data3.shorturl;
+  } catch (e) {}
+
+  // 모든 외부 API 차단 시 원본 해시 URL 반환
+  return longUrl;
+}
+
+function buildShareMessage(url) {
+  const wpSummary =
+    waypoints.length > 0
+      ? `\n🗺️ 추천 동선: ${waypoints.map((w, i) => `${i + 1}차 ${w.name}`).join(' → ')}`
+      : '';
+  return `📍 [MeetPoint 약속 코스]\n★ 중간지점: ${midpoint.name}${wpSummary}\n\n👇 지도에서 바로 확인하기\n${url}`;
+}
+
+async function openShareModal() {
   if (!midpoint) {
     alert('먼저 [🎯 공평한 중간지점 찾기] 버튼을 눌러 중간지점을 구한 뒤 공유해주세요!');
     return;
   }
 
-  const compactCode = encodeCompactState();
-  const shareUrl = `${window.location.origin}${window.location.pathname}?c=${compactCode}`;
-
-  const wpSummary =
-    waypoints.length > 0
-      ? `\n🗺️ 추천 동선: ${waypoints.map((w, i) => `${i + 1}차 ${w.name}`).join(' → ')}`
-      : '';
-  const shareMessage = `📍 [MeetPoint 약속 코스]\n★ 중간지점: ${midpoint.name}${wpSummary}\n\n👇 아래 링크에서 지도 확인하기\n${shareUrl}`;
-
-  const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-  if (isMobile && navigator.share) {
-    try {
-      await navigator.share({
-        title: `📍 MeetPoint - ${midpoint.name}`,
-        text: `📍 [MeetPoint 약속 코스]\n★ 중간지점: ${midpoint.name}${wpSummary}`,
-        url: shareUrl,
-      });
-      return;
-    } catch (err) {
-      // 취소 시 클립보드 복사로 전환
-    }
-  }
+  const shareBtn = document.getElementById('shareBtn');
+  const originalText = shareBtn.textContent;
+  shareBtn.textContent = '⏳ 단축 URL 생성 중...';
+  shareBtn.disabled = true;
 
   try {
-    await navigator.clipboard.writeText(shareMessage);
-    alert('✅ 카톡 공유용 메시지와 링크가 복사되었습니다!\n채팅방에 그대로 붙여넣기 하세요.');
-  } catch (e) {
-    prompt('아래 내용을 복사해 카카오톡에 붙여넣으세요:', shareMessage);
+    const compactCode = encodeCompactState();
+    const fullHashUrl = `${window.location.origin}${window.location.pathname}#c=${compactCode}`;
+    currentShortUrl = await shortenUrlWithFallback(fullHashUrl);
+
+    // 팝업창에 생성된 짧은 URL 표시
+    document.getElementById('shortUrlInput').value = currentShortUrl;
+    document.getElementById('shareModal').classList.remove('hidden');
+
+    // 모바일 환경이면 '스마트폰 공유 창 열기' 버튼도 함께 활성화
+    const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+    if (isMobile && navigator.share) {
+      document.getElementById('nativeShareBtn').classList.remove('hidden');
+    }
+  } finally {
+    shareBtn.textContent = originalText;
+    shareBtn.disabled = false;
   }
 }
 
-function loadFromUrlParams() {
+async function copyTextToClipboard(text, successMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    alert(successMsg);
+  } catch (e) {
+    prompt('아래 내용을 복사해 카카오톡에 붙여넣으세요:', text);
+  }
+}
+
+function loadFromUrlHash() {
+  const hash = window.location.hash;
   const params = new URLSearchParams(window.location.search);
-  const compactData = params.get('c');
+
+  let compactData = null;
+  if (hash && hash.includes('c=')) {
+    compactData = hash.split('c=')[1].split('&')[0];
+  } else if (params.get('c')) {
+    compactData = params.get('c');
+  }
+
   if (!compactData) return;
 
   try {
