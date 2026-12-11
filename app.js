@@ -5,7 +5,7 @@ let members = []; // 참석자 출발지 배열
 let midpoint = null; // 계산된 중간지점 { lat, lng, name }
 let waypoints = []; // 선택된 경유지 배열
 let overlays = []; // 지도에 그려진 마커/오버레이/선 관리
-let currentShortUrl = ''; // 생성된 최신 단축 URL 저장
+let currentShareUrl = ''; // 생성된 공유 URL 저장
 
 // 1. 페이지 로드 및 지도 초기화
 window.onload = function () {
@@ -25,13 +25,12 @@ window.onload = function () {
 
   bindEvents();
 
+  // 지도 렌더링 안정화 후 공유 데이터 복원
   setTimeout(() => {
     map.relayout();
-    loadFromUrlHash();
-  }, 200);
+    restoreSharedState();
+  }, 250);
 };
-
-window.addEventListener('hashchange', loadFromUrlHash);
 
 // 2. 버튼 및 이벤트 연결
 function bindEvents() {
@@ -55,17 +54,17 @@ function bindEvents() {
     document.getElementById('shareModal').classList.add('hidden');
   });
   document.getElementById('copyOnlyUrlBtn').addEventListener('click', () => {
-    copyTextToClipboard(currentShortUrl, '✅ 짧은 링크 주소만 복사되었습니다!');
+    copyTextToClipboard(currentShareUrl, '✅ 링크 주소가 복사되었습니다!');
   });
   document.getElementById('copyFullMsgBtn').addEventListener('click', () => {
-    copyTextToClipboard(buildShareMessage(currentShortUrl), '✅ 카톡용 요약 메시지와 짧은 링크가 복사되었습니다!');
+    copyTextToClipboard(buildShareMessage(currentShareUrl), '✅ 카톡용 요약 메시지와 링크가 복사되었습니다!');
   });
   document.getElementById('nativeShareBtn').addEventListener('click', async () => {
     if (navigator.share) {
       try {
         await navigator.share({
           title: `📍 The Middle - ${midpoint.name}`,
-          text: buildShareMessage(currentShortUrl),
+          text: buildShareMessage(currentShareUrl),
         });
       } catch (e) {}
     }
@@ -223,10 +222,7 @@ function finalizeMidpoint(lat, lng, name) {
   document.getElementById('avgDistance').textContent = `약 ${avgDist.toFixed(1)} km`;
   document.getElementById('fairnessScore').textContent = `${score}점 / 100점`;
 
-  try {
-    window.history.replaceState(null, '', `#c=${encodeCompactState()}`);
-  } catch (e) {}
-
+  updateBrowserUrl();
   renderMap();
 }
 
@@ -278,12 +274,14 @@ function addWaypoint(place) {
   }
   waypoints.push({ id: Date.now() + Math.random(), ...place });
   renderWaypointList();
+  updateBrowserUrl();
   renderMap();
 }
 
 function removeWaypoint(id) {
   waypoints = waypoints.filter((w) => w.id !== id);
   renderWaypointList();
+  updateBrowserUrl();
   renderMap();
 }
 
@@ -349,6 +347,7 @@ function optimizeWaypointsTSP() {
 
   waypoints = ordered;
   renderWaypointList();
+  updateBrowserUrl();
   renderMap();
 }
 
@@ -476,8 +475,8 @@ function loadDemoData() {
   calculateFairMidpoint();
 }
 
-// 10. [초경량 직렬화 + 다중 무료 단축 URL API 폴백 엔진]
-function encodeCompactState() {
+// 10. [LZ-String 초압축 직렬화] 외부 서버 없이 완벽 복원되는 공유 URL 생성
+function buildCompressedPayload() {
   const midStr = midpoint ? `${midpoint.name}|${midpoint.lat.toFixed(4)}|${midpoint.lng.toFixed(4)}` : '';
   const memStr = members
     .map((m) => `${m.name}|${m.placeName}|${m.lat.toFixed(4)}|${m.lng.toFixed(4)}`)
@@ -487,24 +486,22 @@ function encodeCompactState() {
     .join('~');
 
   const raw = `${midStr}@@${memStr}@@${wpStr}`;
-  const bytes = new TextEncoder().encode(raw);
-  let binStr = '';
-  bytes.forEach((b) => (binStr += String.fromCharCode(b)));
-  return btoa(binStr).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  if (typeof LZString !== 'undefined') {
+    return LZString.compressToEncodedURIComponent(raw);
+  }
+  return encodeURIComponent(raw);
 }
 
-function decodeCompactState(encoded) {
-  let base64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
-  while (base64.length % 4) base64 += '=';
-
-  const binStr = atob(base64);
-  const bytes = new Uint8Array(binStr.length);
-  for (let i = 0; i < binStr.length; i++) {
-    bytes[i] = binStr.charCodeAt(i);
+function parseCompressedPayload(encoded) {
+  let raw = '';
+  if (typeof LZString !== 'undefined') {
+    raw = LZString.decompressFromEncodedURIComponent(encoded);
   }
-  const raw = new TextDecoder().decode(bytes);
-  const [midStr, memStr, wpStr] = raw.split('@@');
+  if (!raw) {
+    raw = decodeURIComponent(encoded);
+  }
 
+  const [midStr, memStr, wpStr] = raw.split('@@');
   if (midStr) {
     const [name, lat, lng] = midStr.split('|');
     midpoint = { name, lat: parseFloat(lat), lng: parseFloat(lng) };
@@ -523,28 +520,16 @@ function decodeCompactState(encoded) {
   }
 }
 
-async function shortenUrlWithFallback(longUrl) {
-  const encodedTarget = encodeURIComponent(longUrl);
+function getShareableUrl() {
+  const compressed = buildCompressedPayload();
+  return `${window.location.origin}${window.location.pathname}?d=${compressed}`;
+}
 
+function updateBrowserUrl() {
+  if (!midpoint) return;
   try {
-    const res1 = await fetch(`https://is.gd/create.php?format=json&url=${encodedTarget}`);
-    const data1 = await res1.json();
-    if (data1 && data1.shorturl) return data1.shorturl;
+    window.history.replaceState(null, '', getShareableUrl());
   } catch (e) {}
-
-  try {
-    const res2 = await fetch(`https://v.gd/create.php?format=json&url=${encodedTarget}`);
-    const data2 = await res2.json();
-    if (data2 && data2.shorturl) return data2.shorturl;
-  } catch (e) {}
-
-  try {
-    const res3 = await fetch(`https://urlvanish.com/api/shorten?format=json&url=${encodedTarget}`);
-    const data3 = await res3.json();
-    if (data3 && data3.shorturl) return data3.shorturl;
-  } catch (e) {}
-
-  return longUrl;
 }
 
 function buildShareMessage(url) {
@@ -555,32 +540,19 @@ function buildShareMessage(url) {
   return `📍 [The Middle 약속 코스]\n★ 중간지점: ${midpoint.name}${wpSummary}\n\n👇 지도에서 바로 확인하기\n${url}`;
 }
 
-async function openShareModal() {
+function openShareModal() {
   if (!midpoint) {
     alert('먼저 [🎯 공평한 중간지점 찾기] 버튼을 눌러 중간지점을 구한 뒤 공유해주세요!');
     return;
   }
 
-  const shareBtn = document.getElementById('shareBtn');
-  const originalText = shareBtn.textContent;
-  shareBtn.textContent = '⏳ 단축 URL 생성 중...';
-  shareBtn.disabled = true;
+  currentShareUrl = getShareableUrl();
+  document.getElementById('shortUrlInput').value = currentShareUrl;
+  document.getElementById('shareModal').classList.remove('hidden');
 
-  try {
-    const compactCode = encodeCompactState();
-    const fullHashUrl = `${window.location.origin}${window.location.pathname}#c=${compactCode}`;
-    currentShortUrl = await shortenUrlWithFallback(fullHashUrl);
-
-    document.getElementById('shortUrlInput').value = currentShortUrl;
-    document.getElementById('shareModal').classList.remove('hidden');
-
-    const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-    if (isMobile && navigator.share) {
-      document.getElementById('nativeShareBtn').classList.remove('hidden');
-    }
-  } finally {
-    shareBtn.textContent = originalText;
-    shareBtn.disabled = false;
+  const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+  if (isMobile && navigator.share) {
+    document.getElementById('nativeShareBtn').classList.remove('hidden');
   }
 }
 
@@ -593,21 +565,13 @@ async function copyTextToClipboard(text, successMsg) {
   }
 }
 
-function loadFromUrlHash() {
-  const hash = window.location.hash;
+function restoreSharedState() {
   const params = new URLSearchParams(window.location.search);
-
-  let compactData = null;
-  if (hash && hash.includes('c=')) {
-    compactData = hash.split('c=')[1].split('&')[0];
-  } else if (params.get('c')) {
-    compactData = params.get('c');
-  }
-
-  if (!compactData) return;
+  const d = params.get('d');
+  if (!d) return;
 
   try {
-    decodeCompactState(compactData);
+    parseCompressedPayload(d);
     renderMemberList();
     if (midpoint) {
       finalizeMidpoint(midpoint.lat, midpoint.lng, midpoint.name);
@@ -615,6 +579,6 @@ function loadFromUrlHash() {
     }
     renderMap();
   } catch (e) {
-    console.error('공유 링크 복원 실패:', e);
+    console.error('공유 링크 복원 오류:', e);
   }
 }
