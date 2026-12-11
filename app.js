@@ -64,7 +64,7 @@ function bindEvents() {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `📍 MeetPoint - ${midpoint.name}`,
+          title: `📍 The Middle - ${midpoint.name}`,
           text: buildShareMessage(currentShortUrl),
         });
       } catch (e) {}
@@ -523,32 +523,27 @@ function decodeCompactState(encoded) {
   }
 }
 
-// 3개 무료 단축 URL API를 순차적으로 시도하여 무조건 짧은 주소 반환
 async function shortenUrlWithFallback(longUrl) {
   const encodedTarget = encodeURIComponent(longUrl);
 
-  // 1순위: is.gd 무료 API
   try {
     const res1 = await fetch(`https://is.gd/create.php?format=json&url=${encodedTarget}`);
     const data1 = await res1.json();
     if (data1 && data1.shorturl) return data1.shorturl;
   } catch (e) {}
 
-  // 2순위: v.gd 무료 API
   try {
     const res2 = await fetch(`https://v.gd/create.php?format=json&url=${encodedTarget}`);
     const data2 = await res2.json();
     if (data2 && data2.shorturl) return data2.shorturl;
   } catch (e) {}
 
-  // 3순위: urlvanish 무료 API
   try {
     const res3 = await fetch(`https://urlvanish.com/api/shorten?format=json&url=${encodedTarget}`);
     const data3 = await res3.json();
     if (data3 && data3.shorturl) return data3.shorturl;
   } catch (e) {}
 
-  // 모든 외부 API 차단 시 원본 해시 URL 반환
   return longUrl;
 }
 
@@ -557,7 +552,7 @@ function buildShareMessage(url) {
     waypoints.length > 0
       ? `\n🗺️ 추천 동선: ${waypoints.map((w, i) => `${i + 1}차 ${w.name}`).join(' → ')}`
       : '';
-  return `📍 [MeetPoint 약속 코스]\n★ 중간지점: ${midpoint.name}${wpSummary}\n\n👇 지도에서 바로 확인하기\n${url}`;
+  return `📍 [The Middle 약속 코스]\n★ 중간지점: ${midpoint.name}${wpSummary}\n\n👇 지도에서 바로 확인하기\n${url}`;
 }
 
 async function openShareModal() {
@@ -576,11 +571,9 @@ async function openShareModal() {
     const fullHashUrl = `${window.location.origin}${window.location.pathname}#c=${compactCode}`;
     currentShortUrl = await shortenUrlWithFallback(fullHashUrl);
 
-    // 팝업창에 생성된 짧은 URL 표시
     document.getElementById('shortUrlInput').value = currentShortUrl;
     document.getElementById('shareModal').classList.remove('hidden');
 
-    // 모바일 환경이면 '스마트폰 공유 창 열기' 버튼도 함께 활성화
     const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
     if (isMobile && navigator.share) {
       document.getElementById('nativeShareBtn').classList.remove('hidden');
