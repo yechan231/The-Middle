@@ -17,7 +17,7 @@ body {
   height: 60px;
   background: #ffffff;
   border-bottom: 1px solid #e2e8f0;
-  padding: 0 24px;
+  padding: 0 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -25,7 +25,7 @@ body {
 }
 
 .logo {
-  font-size: 1.25rem;
+  font-size: 1.2rem;
   font-weight: 800;
   color: #0f172a;
   display: flex;
@@ -36,14 +36,14 @@ body {
 .badge {
   background: #e0e7ff;
   color: #4f46e5;
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   padding: 2px 8px;
   border-radius: 999px;
 }
 
 .top-actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
 }
 
 .container {
@@ -105,24 +105,27 @@ body {
 .input-group {
   display: flex;
   gap: 6px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
-input {
+input,
+.select-box {
   flex: 1;
   padding: 9px 12px;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   outline: none;
+  background: #fff;
 }
 
-input:focus {
+input:focus,
+.select-box:focus {
   border-color: #4f46e5;
 }
 
 .input-sm {
-  max-width: 95px;
+  max-width: 100px;
 }
 
 .btn {
@@ -139,6 +142,10 @@ input:focus {
 .btn-sm {
   padding: 6px 10px;
   font-size: 0.78rem;
+}
+
+.flex-btn {
+  flex-shrink: 0;
 }
 
 .btn-primary {
@@ -168,6 +175,15 @@ input:focus {
   background: #059669;
 }
 
+.btn-kakao {
+  background: #fee500;
+  color: #191919;
+}
+
+.btn-kakao:hover {
+  background: #fada0a;
+}
+
 .btn-outline {
   background: white;
   border: 1px solid #cbd5e1;
@@ -180,7 +196,7 @@ input:focus {
 
 .full-width {
   width: 100%;
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 .item-list {
@@ -191,7 +207,7 @@ input:focus {
 }
 
 .item-list.scrollable {
-  max-height: 160px;
+  max-height: 165px;
   overflow-y: auto;
 }
 
@@ -231,7 +247,8 @@ input:focus {
   color: #ef4444;
   cursor: pointer;
   font-weight: bold;
-  font-size: 0.85rem;
+  font-size: 0.9rem;
+  padding: 2px 6px;
 }
 
 .result-box {
@@ -250,7 +267,7 @@ input:focus {
 
 .metrics {
   display: flex;
-  gap: 12px;
+  gap: 10px;
 }
 
 .metric {
@@ -306,10 +323,10 @@ input:focus {
   padding: 8px 14px;
   border-radius: 999px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 600;
   display: flex;
-  gap: 12px;
+  gap: 10px;
 }
 
 .hidden {
@@ -317,14 +334,26 @@ input:focus {
 }
 
 @media (max-width: 768px) {
+  .topbar {
+    padding: 0 12px;
+  }
+  .logo {
+    font-size: 1.05rem;
+  }
+  .btn {
+    padding: 7px 10px;
+    font-size: 0.78rem;
+  }
   .container {
     flex-direction: column-reverse;
   }
   .sidebar {
     width: 100%;
-    height: 55%;
+    height: 56%;
+    border-right: none;
+    border-top: 1px solid #e2e8f0;
   }
   .map-wrapper {
-    height: 45%;
+    height: 44%;
   }
 }

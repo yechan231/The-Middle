@@ -1,12 +1,12 @@
-// 전역 상태 관리
+// 전역 상태 변수
 let map;
-let ps; // 카카오 장소 검색 객체
+let ps; // 카카오 장소 검색 서비스
 let members = []; // 참석자 출발지 배열
 let midpoint = null; // 계산된 중간지점 { lat, lng, name }
 let waypoints = []; // 선택된 경유지 배열
-let overlays = []; // 지도에 그려진 마커/커스텀오버레이/선 관리
+let overlays = []; // 지도에 그려진 마커/오버레이/선 관리
 
-// 1. 지도 초기화
+// 1. 페이지 로드 및 지도 초기화
 window.onload = function () {
   if (typeof kakao === 'undefined' || !kakao.maps) {
     alert('카카오맵 API 로드 실패! index.html에 JavaScript 키를 정확히 입력했는지 확인하세요.');
@@ -26,7 +26,7 @@ window.onload = function () {
   bindEvents();
 };
 
-// 2. 이벤트 리스너 연결
+// 2. 버튼 및 엔터키 이벤트 연결
 function bindEvents() {
   document.getElementById('addMemberBtn').addEventListener('click', handleAddMember);
   document.getElementById('startKeyword').addEventListener('keypress', (e) => {
@@ -48,8 +48,12 @@ function bindEvents() {
 function handleAddMember() {
   const nameInput = document.getElementById('memberName');
   const keywordInput = document.getElementById('startKeyword');
+  const modeSelect = document.getElementById('transportMode');
+
   const name = nameInput.value.trim() || `참석자 ${members.length + 1}`;
   const keyword = keywordInput.value.trim();
+  const weight = parseFloat(modeSelect.value);
+  const modeLabel = modeSelect.options[modeSelect.selectedIndex].text.split(' ')[0];
 
   if (!keyword) {
     alert('출발역 또는 장소를 입력해주세요.');
@@ -65,6 +69,8 @@ function handleAddMember() {
         placeName: place.place_name,
         lat: parseFloat(place.y),
         lng: parseFloat(place.x),
+        weight,
+        modeLabel,
       });
       nameInput.value = '';
       keywordInput.value = '';
@@ -89,7 +95,7 @@ function renderMemberList() {
       (m) => `
     <li>
       <div class="item-info">
-        <span class="item-title">${m.name} · ${m.placeName}</span>
+        <span class="item-title">${m.modeLabel || '🚇'} ${m.name} · ${m.placeName}</span>
       </div>
       <button class="del-btn" onclick="removeMember(${m.id})">✕</button>
     </li>
@@ -98,24 +104,29 @@ function renderMemberList() {
     .join('');
 }
 
-// 4. [핵심 알고리즘 1] 공평한 중간지점(Fair Midpoint) 계산 및 주요 거점 스냅핑
+// 4. [핵심 알고리즘 1] 가중치 & 최소 분산 공평 중간지점 계산
 function calculateFairMidpoint() {
   if (members.length < 2) {
     alert('최소 2명 이상의 출발지를 추가해주세요!');
     return;
   }
 
-  // 1단계: 기하학적 중심점 계산
-  let sumLat = 0;
-  let sumLng = 0;
-  members.forEach((m) => {
-    sumLat += m.lat;
-    sumLng += m.lng;
-  });
-  let centerLat = sumLat / members.length;
-  let centerLng = sumLng / members.length;
+  // 1단계: 이동 수단 가중치를 반영한 초기 중심 좌표 계산
+  let weightedLatSum = 0;
+  let weightedLngSum = 0;
+  let totalWeight = 0;
 
-  // 2단계: 최소 분산(표준편차) 보정 - 경사하강법 근사 탐색
+  members.forEach((m) => {
+    const w = m.weight || 1.0;
+    weightedLatSum += m.lat * w;
+    weightedLngSum += m.lng * w;
+    totalWeight += w;
+  });
+
+  let centerLat = weightedLatSum / totalWeight;
+  let centerLng = weightedLngSum / totalWeight;
+
+  // 2단계: 최소 분산(표준편차) 보정 - 특정 한 명만 멀어지는 현상 방지
   let step = 0.005;
   for (let iter = 0; iter < 30; iter++) {
     let bestLat = centerLat;
@@ -142,7 +153,7 @@ function calculateFairMidpoint() {
     step *= 0.9;
   }
 
-  // 3단계: 계산된 좌표 주변 가장 가까운 지하철역/상권으로 스냅핑
+  // 3단계: 계산된 좌표 반경 3km 내 가장 가까운 지하철역/거점으로 스냅핑
   const centerLoc = new kakao.maps.LatLng(centerLat, centerLng);
   ps.categorySearch(
     'SW8', // 지하철역 카테고리 코드
@@ -162,13 +173,12 @@ function calculateFairMidpoint() {
   );
 }
 
-// 평균 거리 + 거리 표준편차를 결합한 손실 함수
 function evaluateFairnessLoss(lat, lng) {
-  const dists = members.map((m) => getDistanceKm(lat, lng, m.lat, m.lng));
-  const avg = dists.reduce((a, b) => a + b, 0) / dists.length;
-  const variance = dists.reduce((acc, d) => acc + Math.pow(d - avg, 2), 0) / dists.length;
+  const weightedDists = members.map((m) => getDistanceKm(lat, lng, m.lat, m.lng) * (m.weight || 1.0));
+  const avg = weightedDists.reduce((a, b) => a + b, 0) / weightedDists.length;
+  const variance = weightedDists.reduce((acc, d) => acc + Math.pow(d - avg, 2), 0) / weightedDists.length;
   const stdDev = Math.sqrt(variance);
-  return avg + stdDev * 0.8; // 편차에 가중치를 두어 한 명만 멀어지는 현상 방지
+  return avg + stdDev * 0.8;
 }
 
 function finalizeMidpoint(lat, lng, name) {
@@ -179,8 +189,7 @@ function finalizeMidpoint(lat, lng, name) {
   const variance = dists.reduce((acc, d) => acc + Math.pow(d - avgDist, 2), 0) / dists.length;
   const stdDev = Math.sqrt(variance);
 
-  // 공평도 점수 (100점 만점 환산)
-  const score = Math.max(50, Math.min(99, Math.round(100 - (stdDev / (avgDist || 1)) * 45)));
+  const score = Math.max(55, Math.min(99, Math.round(100 - (stdDev / (avgDist || 1)) * 45)));
 
   document.getElementById('midpointResultCard').classList.remove('hidden');
   document.getElementById('routeCard').classList.remove('hidden');
@@ -273,7 +282,6 @@ function optimizeWaypointsTSP() {
     return;
   }
 
-  // Step 1: 중간지점에서 가장 가까운 장소부터 방문하는 탐욕(Nearest Neighbor) 초기 경로 생성
   let unvisited = [...waypoints];
   let ordered = [];
   let currLat = midpoint.lat;
@@ -295,7 +303,6 @@ function optimizeWaypointsTSP() {
     currLng = nextWp.lng;
   }
 
-  // Step 2: 2-opt 알고리즘으로 경로 교차 제거 및 미세 최적화
   let improved = true;
   while (improved) {
     improved = false;
@@ -338,12 +345,12 @@ function updateRouteSummary() {
     return;
   }
   const totalKm = calcTotalRouteDistance(waypoints);
-  const walkMinutes = Math.round((totalKm / 4.0) * 60); // 시속 4km 기준 도보 시간
+  const walkMinutes = Math.round((totalKm / 4.0) * 60);
   summaryEl.classList.remove('hidden');
   summaryEl.textContent = `총 이동 거리: ${totalKm.toFixed(2)}km (도보 약 ${walkMinutes}분 소요)`;
 }
 
-// 7. 하버사인(Haversine) 공식 기반 두 좌표 간 직선거리(km) 계산
+// 7. 하버사인(Haversine) 거리 계산 공식
 function getDistanceKm(lat1, lng1, lat2, lng2) {
   const R = 6371;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
@@ -365,20 +372,17 @@ function renderMap() {
 
   const bounds = new kakao.maps.LatLngBounds();
 
-  // 참석자 출발지 표시 (파란 라벨)
   members.forEach((m) => {
     const pos = new kakao.maps.LatLng(m.lat, m.lng);
     bounds.extend(pos);
     addCustomBadge(pos, `🔵 ${m.name} (${m.placeName})`, '#2563eb');
   });
 
-  // 추천 중간지점 표시 (빨간 라벨)
   if (midpoint) {
     const midPos = new kakao.maps.LatLng(midpoint.lat, midpoint.lng);
     bounds.extend(midPos);
     addCustomBadge(midPos, `🔴 ${midpoint.name}`, '#dc2626');
 
-    // 각 출발지에서 중간지점까지 점선 연결
     members.forEach((m) => {
       const line = new kakao.maps.Polyline({
         path: [new kakao.maps.LatLng(m.lat, m.lng), midPos],
@@ -392,7 +396,6 @@ function renderMap() {
     });
   }
 
-  // 다중 경유지 표시 및 실선 동선 연결 (초록 라벨)
   if (midpoint && waypoints.length > 0) {
     const routePath = [new kakao.maps.LatLng(midpoint.lat, midpoint.lng)];
 
@@ -433,23 +436,43 @@ function addCustomBadge(position, text, bgColor) {
 // 9. 발표 시연용 원클릭 데모 데이터
 function loadDemoData() {
   members = [
-    { id: 1, name: '민수', placeName: '강남역', lat: 37.4979, lng: 127.0276 },
-    { id: 2, name: '지은', placeName: '홍대입구역', lat: 37.5575, lng: 126.9245 },
-    { id: 3, name: '현우', placeName: '건대입구역', lat: 37.5404, lng: 127.0692 },
-    { id: 4, name: '수진', placeName: '사당역', lat: 37.4765, lng: 126.9816 },
+    { id: 1, name: '민수', placeName: '강남역', lat: 37.4979, lng: 127.0276, weight: 1.0, modeLabel: '🚇' },
+    { id: 2, name: '지은', placeName: '홍대입구역', lat: 37.5575, lng: 126.9245, weight: 1.3, modeLabel: '🚶' },
+    { id: 3, name: '현우', placeName: '건대입구역', lat: 37.5404, lng: 127.0692, weight: 1.0, modeLabel: '🚇' },
+    { id: 4, name: '수진', placeName: '사당역', lat: 37.4765, lng: 126.9816, weight: 0.8, modeLabel: '🚗' },
   ];
   renderMemberList();
   calculateFairMidpoint();
 }
 
-// 10. URL 파라미터 직렬화 공유 기능
-function copyShareLink() {
+// 10. 카카오톡/SNS 통합 공유 기능 (모바일 네이티브 공유 + PC 클립보드 복사)
+async function copyShareLink() {
+  if (!midpoint) {
+    alert('먼저 중간지점을 계산한 뒤 공유해주세요!');
+    return;
+  }
+
   const payload = { members, midpoint, waypoints };
   const encoded = btoa(encodeURIComponent(JSON.stringify(payload)));
   const shareUrl = `${window.location.origin}${window.location.pathname}?data=${encoded}`;
 
+  const shareText = `📍 [MeetPoint 약속 코스]\n추천 중간지점: ${midpoint.name}\n경유지 ${waypoints.length}곳 최적 동선을 확인해보세요!`;
+
+  if (navigator.share) {
+    try {
+      await navigator.share({
+        title: 'MeetPoint 약속 중간지점 & 최적 동선',
+        text: shareText,
+        url: shareUrl,
+      });
+      return;
+    } catch (err) {
+      // 공유 창 닫기 시 아래 클립보드 복사로 대체
+    }
+  }
+
   navigator.clipboard.writeText(shareUrl).then(() => {
-    alert('현재 약속 코스 링크가 클립보드에 복사되었습니다!');
+    alert('약속 코스 링크가 복사되었습니다! 카카오톡 채팅방에 붙여넣기(Ctrl+V) 하세요.');
   });
 }
 

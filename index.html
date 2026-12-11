@@ -4,6 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MeetPoint - 약속 중간지점 & 최적 동선 파인더</title>
+
+  <!-- 카카오톡/SNS 링크 공유 시 미리보기 카드 설정 -->
+  <meta property="og:title" content="📍 MeetPoint - 우리 어디서 만날까?" />
+  <meta property="og:description" content="출발지 기반 공평한 중간지점과 1차~3차 최적 동선을 지도에서 바로 확인하세요!" />
+  <meta property="og:type" content="website" />
+
   <link rel="stylesheet" href="style.css" />
   <!-- 카카오맵 SDK (본인의 JavaScript 키를 아래에 입력하세요) -->
   <script
@@ -13,10 +19,10 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="logo">📍 MeetPoint <span class="badge">Beta</span></div>
+    <div class="logo">📍 MeetPoint <span class="badge">v1.0</span></div>
     <div class="top-actions">
-      <button id="demoBtn" class="btn btn-outline">⚡ 발표용 예시 데이터</button>
-      <button id="shareBtn" class="btn btn-primary">🔗 코스 링크 복사</button>
+      <button id="demoBtn" class="btn btn-outline">⚡ 시연용 예시</button>
+      <button id="shareBtn" class="btn btn-kakao">💬 카톡/링크 공유</button>
     </div>
   </header>
 
@@ -29,7 +35,14 @@
         <div class="input-group">
           <input type="text" id="memberName" placeholder="이름 (예: 나)" class="input-sm" />
           <input type="text" id="startKeyword" placeholder="출발역/장소 (예: 강남역)" />
-          <button id="addMemberBtn" class="btn btn-dark">추가</button>
+        </div>
+        <div class="input-group">
+          <select id="transportMode" class="select-box" title="이동 수단 가중치">
+            <option value="1.0">🚇 대중교통 (기본)</option>
+            <option value="1.3">🚶 도보/뚜벅이 (배려 가중치)</option>
+            <option value="0.8">🚗 자차 이동</option>
+          </select>
+          <button id="addMemberBtn" class="btn btn-dark flex-btn">+ 참석자 추가</button>
         </div>
         <ul id="memberList" class="item-list"></ul>
         <button id="calcMidpointBtn" class="btn btn-primary full-width">
